@@ -259,7 +259,7 @@ export function ScheduleChart({ items, emptyTitle = 'Belum ada data', emptyDesc 
   const max = schedNiceMax(Math.max(1, ...totals));
   const H = 264, PADL = 32, PADR = 10, PADT = 24, PADB = 44;
   const slot = 58;
-  const W = PADL + items.length * slot + PADR;
+  const W = Math.max(320, PADL + items.length * slot + PADR);
   const plotH = H - PADT - PADB;
   const y = (v) => PADT + plotH - (v / max) * plotH;
   const ticks = [0, 1, 2, 3, 4].map((i) => Math.round((max * i) / 4)).filter((t, i, a) => i === 0 || t !== a[i - 1]);
@@ -276,7 +276,9 @@ export function ScheduleChart({ items, emptyTitle = 'Belum ada data', emptyDesc 
       <svg
         className="sched-chart"
         viewBox={`0 0 ${W} ${H}`}
-        style={{ minWidth: W, width: '100%', height: 'auto', display: 'block' }}
+        width={W}
+        height={H}
+        style={{ minWidth: W, maxWidth: 'none', height: H, display: 'block' }}
         role="img"
         aria-label={`Diagram kehadiran per jadwal. ${summary}`}
       >

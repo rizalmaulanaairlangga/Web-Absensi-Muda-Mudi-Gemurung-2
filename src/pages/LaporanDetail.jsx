@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabaseClient.js';
 import { idbGet } from '../lib/idb.js';
 import { todayJakarta, toISODate, formatID, dayName, monthLabel, MONTHS } from '../lib/dates.js';
 import { MEMBER_CATEGORIES } from '../lib/seed.js';
-import { Empty, CustomSelect, StatusBadge, Modal, FilterIcon, DownloadIcon, ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ChevronDownIcon } from '../components/ui.jsx';
+import { Empty, CustomSelect, StatusBadge, Modal, FilterIcon, DownloadIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ChevronDownIcon } from '../components/ui.jsx';
 import { exportOccurrenceWorkbook } from '../lib/exportExcel.js';
 
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -510,7 +510,7 @@ export default function LaporanDetail() {
           }
           return;
         }
-        const membersRes = await supabase.from('members').select('*').eq('account_id', account.id).order('nickname');
+        const membersRes = await supabase.from('members').select('*').eq('account_id', account.id).order('full_name');
         const members = membersRes.data || [];
         const absenceRes = await supabase.from('absence_types').select('*').eq('account_id', account.id);
         const absence = (absenceRes.data || []).map((t) => t.name);
@@ -598,7 +598,7 @@ export default function LaporanDetail() {
     if (!detail) return null;
     const dateISO = detail.type === 'khusus' ? detail.occ?.event_date : detail.occ?.occurrence_date;
     const filled = (detail.rows || []).length > 0;
-    const list = eligibleOn(detail.members, dateISO);
+    const list = eligibleOn(detail.members, dateISO).sort((a, b) => String(a.full_name || a.nickname || '').trim().localeCompare(String(b.full_name || b.nickname || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
     const byId = new Map((detail.rows || []).map((r) => [r.member_id, r]));
     let hadir = 0, izin = 0, alpha = 0;
     const izinBy = {};
@@ -712,15 +712,39 @@ export default function LaporanDetail() {
 
   return (
     <div className="detail-stack">
+      <div className="tabs report-page-tabs" role="tablist" aria-label="Menu Laporan">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="tab"
+          onClick={() => navigate('/laporan')}
+        >
+          Laporan Keseluruhan
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={true}
+          className="tab active"
+        >
+          Laporan Per Hari
+        </button>
+      </div>
+
       <div className="card">
         <div className="report-head">
           <div>
-            <h2 className="card-title">Detail Absensi</h2>
-            <p className="card-desc" style={{ marginBottom: 0 }}>Pilih pengajian untuk melihat rincian kehadiran.</p>
+            <h2 className="card-title">Laporan Per Hari</h2>
+            <p className="card-desc" style={{ marginBottom: 0 }}>Pilih pengajian untuk melihat rincian kehadiran harian.</p>
           </div>
-          <div className="report-head-actions">
-            <button type="button" className="btn" onClick={() => navigate('/laporan')}><ArrowLeftIcon /> Laporan</button>
-          </div>
+          {detail && stats && (
+            <div className="report-head-actions">
+              <button type="button" className="btn btn-primary" onClick={() => setShowExport(true)} aria-haspopup="dialog">
+                <DownloadIcon /> Export Laporan
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -894,7 +918,6 @@ export default function LaporanDetail() {
                 </div>
                 <div className="report-head-actions">
                   <button type="button" className="btn" onClick={openFilterModal} aria-haspopup="dialog"><FilterIcon /> Filter{(fStatus !== 'all' || fGender !== 'all' || fCat !== 'all' || fIzin !== 'all' || q.trim() ? '*' : '')}</button>
-                  <button type="button" className="btn btn-primary" onClick={() => setShowExport(true)} aria-haspopup="dialog"><DownloadIcon /> Export Laporan</button>
                 </div>
               </div>
               <input className="input search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari anggota..." aria-label="Cari anggota" />

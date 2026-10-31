@@ -1694,7 +1694,7 @@ export default function Absensi() {
                     return <th key={o.id} className={`sched-${st}`}>{o.occurrence_date.slice(8, 10)}<br />{String(o.occurrence_time).slice(0, 5)}</th>;
                   })}</tr></thead>
                   <tbody>
-                    {(store.members || []).filter((m) => m.active).map((m) => (
+                    {[...(store.members || [])].filter((m) => m.active).sort((a, b) => String(a.full_name || a.nickname || '').trim().localeCompare(String(b.full_name || b.nickname || '').trim(), 'id', { sensitivity: 'base', numeric: true })).map((m) => (
                       <tr key={m.id}>
                         <td>{m.nickname || m.full_name}</td>
                         {tableData.occurrences.map((o) => {

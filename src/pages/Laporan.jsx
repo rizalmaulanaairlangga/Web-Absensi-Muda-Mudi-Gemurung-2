@@ -4,7 +4,7 @@ import { useApp } from '../lib/store.jsx';
 import { supabase } from '../lib/supabaseClient.js';
 import { idbGet } from '../lib/idb.js';
 import { todayJakarta, monthLabel, formatID } from '../lib/dates.js';
-import { ScheduleChart, Empty, CustomSelect, MonthPicker, StatusBadge, Modal, FilterIcon, DownloadIcon, EyeIcon } from '../components/ui.jsx';
+import { ScheduleChart, Empty, CustomSelect, MonthPicker, StatusBadge, Modal, FilterIcon, DownloadIcon } from '../components/ui.jsx';
 import { exportWorkbook } from '../lib/exportExcel.js';
 
 const EXPORT_OPTS = [
@@ -57,7 +57,8 @@ export default function Laporan() {
           const local = await idbGet('guest-data', null);
           if (!local) { if (!cancelled) { setData(null); setLoadError('offline'); } return; }
           const occ = (local.occurrences || []).filter((o) => o.occurrence_date.startsWith(`${ym.y}-${String(ym.m).padStart(2, '0')}`));
-          if (!cancelled) setData({ members: local.members.filter((m) => m.active), occurrences: occ, attendance: local.attendance || {}, holidays: local.holidays || {}, mats: [], specials: [], specialAtt: {} });
+          const localMembers = (local.members || []).filter((m) => m.active).sort((a, b) => String(a.full_name || a.nickname || '').trim().localeCompare(String(b.full_name || b.nickname || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
+          if (!cancelled) setData({ members: localMembers, occurrences: occ, attendance: local.attendance || {}, holidays: local.holidays || {}, mats: [], specials: [], specialAtt: {} });
           return;
         }
         const first = `${ym.y}-${String(ym.m).padStart(2, '0')}-01`;
@@ -66,7 +67,7 @@ export default function Laporan() {
         const occRows = occDb.data || [];
         const ids = occRows.map((o) => o.id);
         const [mem, attDb, holDb, matsDb, specDb] = await Promise.all([
-          supabase.from('members').select('*').eq('account_id', account.id).eq('active', true),
+          supabase.from('members').select('*').eq('account_id', account.id).eq('active', true).order('full_name'),
           ids.length ? supabase.from('attendance').select('*').in('occurrence_id', ids) : Promise.resolve({ data: [] }),
           supabase.from('holidays').select('*').eq('account_id', account.id).gte('holiday_date', first).lte('holiday_date', last),
           ids.length ? supabase.from('materials').select('*').in('occurrence_id', ids) : Promise.resolve({ data: [] }),
@@ -114,7 +115,8 @@ export default function Laporan() {
       : data.occurrences.filter((o) => jadwal === 'semua' || dowOf(o.occurrence_date) === Number(jadwal));
     const occActive = rutinBase.filter((o) => !data.holidays?.[o.id || o.occurrence_id]);
     const filled = occActive.filter((o) => (data.attendance?.[o.id]?.length || 0) > 0);
-    const perMember = data.members.filter((m) => anggota === 'semua' || m.id === anggota).map((m) => {
+    const sortedMemberList = [...data.members].sort((a, b) => String(a.full_name || a.nickname || '').trim().localeCompare(String(b.full_name || b.nickname || '').trim(), 'id', { sensitivity: 'base', numeric: true }));
+    const perMember = sortedMemberList.filter((m) => anggota === 'semua' || m.id === anggota).map((m) => {
       let hadir = 0, izin = 0, alpha = 0;
       filled.forEach((o) => {
         const rec = (data.attendance[o.id] || []).find((a) => a.member_id === m.id);
@@ -127,7 +129,7 @@ export default function Laporan() {
     });
     const khususEvs = (data.specials || []).filter((e) => eventId === 'semua' || e.id === eventId);
     const khususFilled = khususEvs.filter((e) => (data.specialAtt?.[e.id]?.length || 0) > 0);
-    const khususPerMember = data.members.filter((m) => anggota === 'semua' || m.id === anggota).map((m) => {
+    const khususPerMember = sortedMemberList.filter((m) => anggota === 'semua' || m.id === anggota).map((m) => {
       let hadir = 0, izin = 0, alpha = 0;
       khususEvs.forEach((e) => {
         const rec = (data.specialAtt?.[e.id] || []).find((a) => a.member_id === m.id);
@@ -140,13 +142,18 @@ export default function Laporan() {
     });
     const scopeMembers = khususOnly ? khususPerMember : perMember;
     const perJadwal = filled.map((o) => {
-      const rows = data.attendance[o.id] || [];
+      const allRows = data.attendance[o.id] || [];
+      const rows = anggota === 'semua' ? allRows : allRows.filter((r) => r.member_id === anggota);
       const hadir = rows.filter((r) => r.status === 'PRESENT').length;
       const izin = rows.filter((r) => r.status === 'PERMITTED').length;
       const alpha = rows.filter((r) => r.status === 'ALPHA').length;
+      const isMuted = anggota !== 'semua' && rows.length === 0;
       return {
         key: o.id, dateISO: o.occurrence_date, label: formatID(o.occurrence_date), sub: timeOf(o),
         hadir, izin, alpha,
+        muted: isMuted,
+        mutedLabel: isMuted ? 'Tidak ada data' : null,
+        mutedKind: isMuted ? 'kosong' : undefined,
         tip: `${formatID(o.occurrence_date)} • ${timeOf(o)} | Hadir ${hadir}, Izin ${izin}, Alpha ${alpha}`,
       };
     });
@@ -162,13 +169,15 @@ export default function Laporan() {
     }));
     const scheduleRows = [...perJadwal, ...unfilledRows, ...liburSchedRows].sort((a, b) => String(a.dateISO).localeCompare(String(b.dateISO)));
     const khususPerEvent = khususEvs.map((e) => {
-      const rows = data.specialAtt?.[e.id] || [];
+      const allRows = data.specialAtt?.[e.id] || [];
+      const rows = anggota === 'semua' ? allRows : allRows.filter((r) => r.member_id === anggota);
       const hadir = rows.filter((r) => r.status === 'PRESENT').length;
       const izin = rows.filter((r) => r.status === 'PERMITTED').length;
       const alpha = rows.filter((r) => r.status === 'ALPHA').length;
+      const isMuted = !allRows.length || (anggota !== 'semua' && !rows.length);
       return {
         key: e.id, dateISO: e.event_date, label: e.event_type_snapshot || 'Pengajian Khusus', sub: `${formatID(e.event_date)} • ${timeOf(e)}`,
-        hadir, izin, alpha, muted: !rows.length, mutedLabel: rows.length ? null : 'Belum diisi', mutedKind: 'kosong',
+        hadir, izin, alpha, muted: isMuted, mutedLabel: !allRows.length ? 'Belum diisi' : (anggota !== 'semua' && !rows.length ? 'Tidak ada data' : null), mutedKind: 'kosong',
         tip: `${e.event_type_snapshot || 'Pengajian Khusus'} • ${formatID(e.event_date)} | Hadir ${hadir}, Izin ${izin}, Alpha ${alpha}`,
       };
     });
@@ -178,17 +187,21 @@ export default function Laporan() {
     const freqIzin = [...scopeMembers].sort((a, b) => b.izin - a.izin).slice(0, 5).filter((x) => x.izin > 0);
     const detailIzin = [];
     filled.forEach((o) => {
-      (data.attendance[o.id] || []).filter((r) => r.status === 'PERMITTED').forEach((r) => {
-        const m = data.members.find((x) => x.id === r.member_id);
-        detailIzin.push([m?.nickname || m?.full_name || r.member_name_snapshot || '-', formatID(o.occurrence_date), r.absence_name_snapshot || '-']);
-      });
+      (data.attendance[o.id] || [])
+        .filter((r) => r.status === 'PERMITTED' && (anggota === 'semua' || r.member_id === anggota))
+        .forEach((r) => {
+          const m = data.members.find((x) => x.id === r.member_id);
+          detailIzin.push([m?.nickname || m?.full_name || r.member_name_snapshot || '-', formatID(o.occurrence_date), r.absence_name_snapshot || '-']);
+        });
     });
     const alphaRows = [];
     filled.forEach((o) => {
-      (data.attendance[o.id] || []).filter((r) => r.status === 'ALPHA').forEach((r) => {
-        const m = data.members.find((x) => x.id === r.member_id);
-        alphaRows.push([m?.nickname || m?.full_name || r.member_name_snapshot || '-', formatID(o.occurrence_date)]);
-      });
+      (data.attendance[o.id] || [])
+        .filter((r) => r.status === 'ALPHA' && (anggota === 'semua' || r.member_id === anggota))
+        .forEach((r) => {
+          const m = data.members.find((x) => x.id === r.member_id);
+          alphaRows.push([m?.nickname || m?.full_name || r.member_name_snapshot || '-', formatID(o.occurrence_date)]);
+        });
     });
     const materiRows = (data.mats || [])
       .filter((mt) => filled.some((o) => o.id === mt.occurrence_id))
@@ -202,7 +215,8 @@ export default function Laporan() {
       });
     const liburRows = rutinBase.filter((o) => data.holidays?.[o.id || o.occurrence_id]).map((o) => [formatID(o.occurrence_date), o.day_name || '-', data.holidays[o.id || o.occurrence_id]?.reason || 'Libur']);
     const khususRows = khususEvs.map((ev) => {
-      const rows = data.specialAtt?.[ev.id] || [];
+      const allRows = data.specialAtt?.[ev.id] || [];
+      const rows = anggota === 'semua' ? allRows : allRows.filter((r) => r.member_id === anggota);
       return [ev.event_type_snapshot || '-', formatID(ev.event_date), rows.filter((r) => r.status === 'PRESENT').length, rows.filter((r) => r.status === 'PERMITTED').length, rows.filter((r) => r.status === 'ALPHA').length];
     });
     const summary = khususOnly
@@ -327,16 +341,33 @@ export default function Laporan() {
 
   return (
     <div>
+      <div className="tabs report-page-tabs" role="tablist" aria-label="Menu Laporan">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={true}
+          className="tab active"
+        >
+          Laporan Keseluruhan
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          className="tab"
+          onClick={() => navigate('/laporan/detail')}
+        >
+          Laporan Per Hari
+        </button>
+      </div>
+
       <div className="card">
         <div className="report-head">
           <div>
-            <h2 className="card-title">Laporan</h2>
+            <h2 className="card-title">Laporan Keseluruhan</h2>
             <p className="card-desc" style={{ marginBottom: 0 }}>{monthLabel(ym.y, ym.m)} • {jenisLabel()}{jadwalLabel() ? ` • ${jadwalLabel()}` : ''} • {anggotaLabel()}</p>
           </div>
           <div className="report-head-actions">
-            <button type="button" className="btn" onClick={() => navigate('/laporan/detail')} aria-label="Buka detail absensi per pengajian">
-              <EyeIcon /> Detail Absensi
-            </button>
             <button type="button" className="btn" onClick={openFilter} aria-haspopup="dialog">
               <FilterIcon /> Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </button>

@@ -7,11 +7,11 @@ import { DEFAULT_ABSENCE, DEFAULT_STATUS, DEFAULT_HADITH, DEFAULT_FREE, DEFAULT_
 import { Modal, Empty, PlusIcon, TrashIcon, PencilIcon, ClockIcon, CustomSelect, UsersIcon, BookOpenIcon, LayersIcon, ArrowLeftIcon, StatusBadge, FilterIcon } from '../components/ui.jsx';
 
 function compareMembers(a, b) {
+  const c = String(a.full_name || '').trim().localeCompare(String(b.full_name || '').trim(), 'id', { sensitivity: 'base', numeric: true });
+  if (c !== 0) return c;
   const ga = a.gender === 'MALE' ? 0 : 1;
   const gb = b.gender === 'MALE' ? 0 : 1;
   if (ga !== gb) return ga - gb;
-  const c = String(a.full_name || '').trim().localeCompare(String(b.full_name || '').trim(), 'id', { sensitivity: 'base', numeric: true });
-  if (c !== 0) return c;
   return String(a.id).localeCompare(String(b.id));
 }
 
